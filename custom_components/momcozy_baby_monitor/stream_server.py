@@ -1,4 +1,4 @@
-"""A loopback server that hands a camera to ffmpeg-based consumers as MPEG-TS."""
+"""A loopback server that hands this camera to ffmpeg-based consumers as H.264."""
 
 from __future__ import annotations
 
@@ -34,15 +34,6 @@ _KEYFRAME_INTERVAL_SECONDS = 2
 # server gives up on it.
 _WARMUP_SECONDS = 45
 
-# MPEG-TS adds four header bytes to every 184 of payload — a little over two
-# percent, rounded up here — and the margin covers the tables ahead of the key
-# frame and the start of the frame after it, which is what tells ffmpeg the key
-# frame is complete.
-_PROBE_OVERHEAD_DIVISOR = 32
-_PROBE_MARGIN_BYTES = 16384
-
-_H265 = "h265"
-
 _READ_CHUNK_BYTES = 65536
 _SHUTDOWN_GRACE_SECONDS = 2
 
@@ -51,9 +42,8 @@ def encoder_arguments() -> list[str]:
     """
     Return the ffmpeg arguments that turn the JPEG sequence into MPEG-TS H.264.
 
-    A camera that sends JPEG images has nothing else to offer, and every
-    consumer that matters — Home Assistant's own HLS pipeline, the HomeKit
-    bridges — needs H.264:
+    The device only ever produces MJPEG, and every consumer that matters —
+    Home Assistant's own HLS pipeline, the HomeKit bridges — needs H.264:
     handing them MJPEG produces a playlist no browser decodes and an accessory
     with nothing to show. Quality per bit is traded for speed because this
     runs alongside everything else on the host.
@@ -98,79 +88,19 @@ def encoder_arguments() -> list[str]:
     ]
 
 
-def transcoder_arguments(keyframe_bytes: int) -> list[str]:
-    """
-    Return the ffmpeg arguments that turn MPEG-TS H.265 into MPEG-TS H.264.
-
-    Browsers are what decide this: outside Safari few of them play H.265,
-    over WebRTC or over HLS, and Home Assistant shows a camera whose codec
-    the browser cannot decode as a spinner with no explanation. H.264 plays
-    in all of them. The input is the pass-through stream, so the encoder is
-    given the camera's own timestamps rather than left to guess a frame rate.
-
-    ffmpeg reads a fixed amount of an MPEG-TS input before it produces
-    anything, however early it has found what it needs, and at a camera's
-    bitrate its default amount is many seconds of video. The stream opens with
-    a key frame, which holds everything there is to find, so the amount is cut
-    to the size of that frame plus a margin for the packets wrapped around it.
-    """
-    probe_bytes = (
-        keyframe_bytes + keyframe_bytes // _PROBE_OVERHEAD_DIVISOR + _PROBE_MARGIN_BYTES
-    )
-    return [
-        "-hide_banner",
-        "-nostats",
-        "-loglevel",
-        "error",
-        "-fflags",
-        "+nobuffer",
-        "-probesize",
-        str(probe_bytes),
-        "-analyzeduration",
-        "0",
-        "-f",
-        "mpegts",
-        "-i",
-        "pipe:0",
-        "-an",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-tune",
-        "zerolatency",
-        "-pix_fmt",
-        "yuv420p",
-        "-bf",
-        "0",
-        "-force_key_frames",
-        f"expr:gte(t,n_forced*{_KEYFRAME_INTERVAL_SECONDS})",
-        "-f",
-        "mpegts",
-        "pipe:1",
-    ]
-
-
 class MomcozyBabyMonitorStreamServer:
     """
-    Serves each camera as MPEG-TS on the loopback interface.
+    Serves each camera as H.264 over MPEG-TS on the loopback interface.
 
     Home Assistant's own consumers reach a camera through the entity, but
     anything built on ffmpeg — the ``stream`` integration, the HomeKit
     bridges — is a separate process that can only be handed a URL. This is
-    that URL.
+    that URL, and it transcodes because those consumers do not accept MJPEG.
 
-    A camera that sends JPEG images is transcoded to H.264, because those
-    consumers do not accept MJPEG. One encoder runs per connected consumer
-    rather than one shared by all: at that camera's resolution and frame rate
-    an encoder costs very little, and a consumer that joins late gets its own
-    clean start instead of the middle of somebody else's stream.
-
-    A camera that sends H.264 is passed through untouched: its frames are only
-    wrapped in MPEG-TS, which costs nothing. A camera that sends H.265 is
-    transcoded to H.264 while somebody is watching, because most browsers do
-    not play H.265; an installation whose viewers all do can turn that off and
-    have the stream passed through as well.
+    One encoder runs per connected consumer rather than one shared by all:
+    at this camera's resolution and frame rate an encoder costs very little,
+    and a consumer that joins late gets its own clean start instead of the
+    middle of somebody else's stream.
 
     It listens on the loopback interface only, and each camera sits behind a
     path token minted per config entry, so the stream is not readable by
@@ -182,14 +112,11 @@ class MomcozyBabyMonitorStreamServer:
         hass: HomeAssistant,
         streams: dict[str, CameraStream],
         ffmpeg_binary: str,
-        *,
-        transcode_h265: bool = True,
     ) -> None:
         """Describe the streams to serve; no port is bound until one is asked for."""
         self._hass = hass
         self._streams = streams
         self._ffmpeg_binary = ffmpeg_binary
-        self._transcode_h265 = transcode_h265
         self._token = secrets.token_urlsafe(16)
         self._consumer_listeners: dict[str, Callable[[], None]] = {}
         self._runner: web.AppRunner | None = None
@@ -246,7 +173,7 @@ class MomcozyBabyMonitorStreamServer:
         await site.start()
         self._runner = runner
         self._port = _bound_port(site)
-        LOGGER.debug("Serving ffmpeg consumers on 127.0.0.1:%s", self._port)
+        LOGGER.debug("Serving H.264 for ffmpeg consumers on 127.0.0.1:%s", self._port)
 
     async def async_stop(self) -> None:
         """Stop serving and release the port, if one was ever bound."""
@@ -279,30 +206,13 @@ class MomcozyBabyMonitorStreamServer:
         if not stream.running:
             await stream.async_start()
         if await stream.async_wait_for_frame(_WARMUP_SECONDS) is None:
-            keyframe = stream.last_keyframe
-            if keyframe is None:
+            if stream.last_keyframe is None:
                 raise web.HTTPServiceUnavailable
-            if keyframe.codec == _H265 and self._transcode_h265:
-                return await self._async_serve_encoded(
-                    request,
-                    transcoder_arguments(len(keyframe.data)),
-                    _async_feed_video(stream),
-                )
             return await _async_serve_video(request, stream)
-        return await self._async_serve_encoded(
-            request, encoder_arguments(), _async_feed_images(stream)
-        )
 
-    async def _async_serve_encoded(
-        self,
-        request: web.Request,
-        arguments: list[str],
-        source: AsyncIterator[bytes],
-    ) -> web.StreamResponse:
-        """Run one encoder over a source for as long as the consumer reads."""
         process = await asyncio.create_subprocess_exec(
             self._ffmpeg_binary,
-            *arguments,
+            *encoder_arguments(),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -312,7 +222,7 @@ class MomcozyBabyMonitorStreamServer:
         )
         await response.prepare(request)
 
-        feeder = asyncio.create_task(_async_feed_encoder(process, source))
+        feeder = asyncio.create_task(_async_feed_encoder(process, stream))
         try:
             await _async_forward_encoder(process, response)
         finally:
@@ -327,10 +237,12 @@ async def _async_serve_video(
     request: web.Request, stream: CameraStream
 ) -> web.StreamResponse:
     """
-    Pass one camera's video stream through for as long as the consumer reads.
+    Pass an H.264 or H.265 camera's stream through, wrapped in MPEG-TS.
 
-    The response ends with the session: the next one is a new stream, and a
-    consumer that reconnects gets it from its first key frame.
+    Nothing is transcoded, so whether the picture shows is up to the viewer's
+    decoder, which for H.265 not every browser has. The response ends with the
+    session: the next one is a new stream, and a consumer that reconnects gets
+    it from its first key frame.
     """
     response = web.StreamResponse(
         headers={"Content-Type": "video/mp2t", "Cache-Control": "no-cache"}
@@ -353,29 +265,22 @@ async def _async_feed_video(stream: CameraStream) -> AsyncIterator[bytes]:
         yield muxer.mux(frame)
 
 
-async def _async_feed_images(stream: CameraStream) -> AsyncIterator[bytes]:
-    """Yield the latest JPEG at a steady cadence, for as long as it is read."""
-    while True:
-        frame = stream.last_frame
-        if frame is not None:
-            yield frame
-        await asyncio.sleep(_FRAME_INTERVAL_SECONDS)
-
-
 async def _async_feed_encoder(
-    process: asyncio.subprocess.Process, source: AsyncIterator[bytes]
+    process: asyncio.subprocess.Process, stream: CameraStream
 ) -> None:
-    """Write a source to the encoder, and close its input when the source ends."""
+    """Write the latest frame to the encoder at a steady cadence."""
     stdin = process.stdin
     if stdin is None:
         return
     with contextlib.suppress(
         BrokenPipeError, ConnectionResetError, asyncio.IncompleteReadError
     ):
-        async for chunk in source:
-            stdin.write(chunk)
-            await stdin.drain()
-        stdin.close()
+        while True:
+            frame = stream.last_frame
+            if frame is not None:
+                stdin.write(frame)
+                await stdin.drain()
+            await asyncio.sleep(_FRAME_INTERVAL_SECONDS)
 
 
 async def _async_forward_encoder(

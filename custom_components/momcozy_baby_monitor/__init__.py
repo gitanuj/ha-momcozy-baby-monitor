@@ -14,9 +14,7 @@ from homeassistant.loader import async_get_loaded_integration
 from .api import MomcozyBabyMonitorApiClient
 from .camera_health import MomcozyBabyMonitorCameraHealth
 from .const import (
-    CONF_H265_PASSTHROUGH,
     CONF_MOTION_SENSITIVITY,
-    DEFAULT_H265_PASSTHROUGH,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DOMAIN,
     LOGGER,
@@ -72,20 +70,14 @@ async def async_setup_entry(
         )
         for camera in config["cameras"]
     }
-    ffmpeg_binary = get_ffmpeg_manager(hass).binary
     stream_server = MomcozyBabyMonitorStreamServer(
-        hass,
-        streams,
-        ffmpeg_binary,
-        transcode_h265=not entry.options.get(
-            CONF_H265_PASSTHROUGH, DEFAULT_H265_PASSTHROUGH
-        ),
+        hass, streams, get_ffmpeg_manager(hass).binary
     )
     entry.runtime_data = MomcozyBabyMonitorData(
         client=client,
         coordinator=coordinator,
         integration=async_get_loaded_integration(hass, entry.domain),
-        still_decoder=MomcozyBabyMonitorStillDecoder(ffmpeg_binary),
+        still_decoder=MomcozyBabyMonitorStillDecoder(get_ffmpeg_manager(hass).binary),
         stream_server=stream_server,
         streams=streams,
     )

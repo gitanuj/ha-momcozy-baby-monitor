@@ -100,24 +100,19 @@ are redacted automatically.
 Momcozy authentication returns delegated Tuya credentials. The companion
 [`tuya-ipc-p2p-sdk`](https://github.com/roquerodrigo/tuya-ipc-p2p-sdk)
 handles Tuya gateway login, MQTT signalling, and encrypted relay transport,
-then gives the camera's frames to this integration.
+then gives JPEG frames to this integration. Home Assistant previews use those
+frames directly; consumers that require H.264 receive a loopback MPEG-TS
+stream encoded by Home Assistant's ffmpeg installation.
 
-What happens next depends on what the camera sends:
-
-- **JPEG cameras** (640x480): Home Assistant previews use the frames directly;
-  consumers that require H.264 receive a loopback MPEG-TS stream encoded by
-  Home Assistant's ffmpeg installation.
-- **H.264 cameras**: the camera's own stream is wrapped in MPEG-TS and passed
-  through untouched.
-- **H.265 cameras** (for example a BM04 at 1920x1080): the stream is transcoded
-  to H.264 while somebody is watching, because most browsers cannot play H.265
-  from Home Assistant. Expect roughly a third to half of one CPU core per
-  viewer on a small x86 machine. Enable **Pass H.265 through** in the options
-  to hand over the camera's own stream at no CPU cost instead; that suits
-  go2rtc, Frigate, recorders and Safari, but Chrome and Firefox will show no
-  picture.
-
-For H.264 and H.265 cameras, snapshots are decoded from the most recent key
+A camera that sends H.264 or H.265 instead (for example a BM04 at 1920x1080,
+which sends H.265) has its own stream wrapped in MPEG-TS and passed through
+untouched, at no CPU cost. Nothing is converted, so an H.265 picture shows only
+where the viewer can decode H.265. Safari, the Home Assistant apps for iPhone,
+iPad and Android, and Chrome or Edge on a Mac play it. Chrome, Edge and Firefox
+on Windows, Linux and ChromeOS play it only where the device has a hardware
+H.265 decoder (Edge and Firefox on Windows also need Microsoft's HEVC Video
+Extensions), and show no picture without one. Firefox and Edge take no H.265
+over WebRTC. For these cameras, snapshots are decoded from the most recent key
 frame, the MJPEG preview advances once per key frame, and the motion sensor is
 not available.
 

@@ -11,5 +11,4 @@ class MomcozyBabyMonitorOptionsData(TypedDict, total=False):
     scan_interval: NotRequired[int]
     keep_connected: NotRequired[bool]
     motion_sensitivity: NotRequired[float]
-    h265_passthrough: NotRequired[bool]
     wake_on_snapshot: NotRequired[bool]
