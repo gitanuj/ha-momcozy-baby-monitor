@@ -114,6 +114,14 @@ class MomcozyBabyMonitorApiClient:
             if device.device_id in device_ids
         }
 
+    async def async_set_data_point(
+        self, device_id: str, number: str, *, value: bool | int | str
+    ) -> None:
+        """Change one setting of a camera, through the cloud."""
+        await self._async_guarded(
+            self._client.async_set_data_points(device_id, {number: value})
+        )
+
     def create_stream(
         self, device_id: str, local_key: str, motion_sensitivity: float
     ) -> CameraStream:

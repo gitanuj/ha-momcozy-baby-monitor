@@ -6,6 +6,7 @@ import json
 import pytest
 
 from custom_components.momcozy_baby_monitor.data_points import (
+    SETTING_DATA_POINTS,
     last_event,
     sd_storage_kibibytes,
     state_data_points,
@@ -21,6 +22,22 @@ def test_only_the_data_points_the_entities_read_are_kept():
         {"109": "1|1|0", "110": 1, "142": 215, "185": "x", "999": True, "142x": 1}
     )
     assert kept == {"109": "1|1|0", "110": 1, "142": 215}
+
+
+def test_settings_are_kept_but_not_the_destructive_or_moving_ones():
+    reported = {
+        "104": True,
+        "106": "2",
+        "160": 50,
+        "111": False,
+        "162": False,
+        "116": 3,
+        "119": "0",
+        "132": True,
+        "174": False,
+    }
+    assert state_data_points(reported) == {"104": True, "106": "2", "160": 50}
+    assert not SETTING_DATA_POINTS & {"111", "162", "116", "119", "132", "174"}
 
 
 def test_a_value_that_is_not_plain_is_not_kept():

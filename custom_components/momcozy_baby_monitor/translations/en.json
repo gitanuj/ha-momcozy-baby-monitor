@@ -131,6 +131,127 @@
       "firmware_version": {
         "name": "Firmware version"
       }
+    },
+    "switch": {
+      "motion_detection": {
+        "name": "Motion detection"
+      },
+      "sound_detection": {
+        "name": "Sound detection"
+      },
+      "cry_detection": {
+        "name": "Cry detection"
+      },
+      "danger_zone": {
+        "name": "Danger zone"
+      },
+      "motion_area": {
+        "name": "Motion detection area"
+      },
+      "temperature_alert": {
+        "name": "Temperature alert"
+      },
+      "privacy_mode": {
+        "name": "Privacy mode"
+      },
+      "status_indicator": {
+        "name": "Status indicator"
+      },
+      "flip": {
+        "name": "Flip image"
+      },
+      "time_watermark": {
+        "name": "Time watermark"
+      },
+      "sd_recording": {
+        "name": "SD card recording"
+      },
+      "record_without_audio": {
+        "name": "Record without audio"
+      },
+      "lullaby": {
+        "name": "Lullaby"
+      }
+    },
+    "select": {
+      "motion_detection_sensitivity": {
+        "name": "Motion detection sensitivity",
+        "state": {
+          "level_1": "Level 1",
+          "level_2": "Level 2",
+          "level_3": "Level 3",
+          "level_4": "Level 4",
+          "level_5": "Level 5"
+        }
+      },
+      "sound_detection_sensitivity": {
+        "name": "Sound detection sensitivity",
+        "state": {
+          "level_1": "Level 1",
+          "level_2": "Level 2",
+          "level_3": "Level 3",
+          "level_4": "Level 4",
+          "level_5": "Level 5"
+        }
+      },
+      "danger_zone_sensitivity": {
+        "name": "Danger zone sensitivity",
+        "state": {
+          "level_1": "Level 1",
+          "level_2": "Level 2",
+          "level_3": "Level 3",
+          "level_4": "Level 4",
+          "level_5": "Level 5"
+        }
+      },
+      "night_vision": {
+        "name": "Night vision",
+        "state": {
+          "auto": "Automatic",
+          "off": "Off",
+          "on": "On"
+        }
+      },
+      "recording_mode": {
+        "name": "Recording mode",
+        "state": {
+          "event": "On detection",
+          "continuous": "Continuous"
+        }
+      },
+      "lullaby_track": {
+        "name": "Lullaby track",
+        "state": {
+          "track_1": "Track 1",
+          "track_2": "Track 2",
+          "track_3": "Track 3",
+          "track_4": "Track 4",
+          "track_5": "Track 5",
+          "track_6": "Track 6",
+          "track_7": "Track 7",
+          "track_8": "Track 8"
+        }
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Speaker volume"
+      },
+      "lullaby_volume": {
+        "name": "Lullaby volume"
+      },
+      "brightness": {
+        "name": "Brightness"
+      },
+      "contrast": {
+        "name": "Contrast"
+      },
+      "temperature_alert_max": {
+        "name": "Temperature alert upper limit"
+      },
+      "temperature_alert_min": {
+        "name": "Temperature alert lower limit"
+      }
     }
   },
   "issues": {

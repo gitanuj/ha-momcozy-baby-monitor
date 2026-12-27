@@ -151,6 +151,18 @@ async def test_camera_states_carry_what_the_camera_reports(sdk):
     assert "a-file-key" not in str(state)
 
 
+async def test_a_setting_is_changed_through_the_sdk(sdk):
+    sdk.async_set_data_points = AsyncMock(return_value=None)
+    await _client().async_set_data_point("cam-1", "104", value=False)
+    sdk.async_set_data_points.assert_awaited_once_with("cam-1", {"104": False})
+
+
+async def test_a_refused_setting_surfaces_as_an_integration_error(sdk):
+    sdk.async_set_data_points = AsyncMock(side_effect=TuyaIpcP2pError("refused"))
+    with pytest.raises(MomcozyBabyMonitorApiClientError):
+        await _client().async_set_data_point("cam-1", "104", value=False)
+
+
 async def test_an_sdk_that_reports_no_data_points_still_works(sdk):
     device = MagicMock(spec=["device_id", "name", "online", "local_key"])
     device.device_id, device.name, device.online, device.local_key = (

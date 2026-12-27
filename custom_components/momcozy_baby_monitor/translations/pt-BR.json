@@ -131,6 +131,127 @@
       "firmware_version": {
         "name": "Versão do firmware"
       }
+    },
+    "switch": {
+      "motion_detection": {
+        "name": "Detecção de movimento"
+      },
+      "sound_detection": {
+        "name": "Detecção de som"
+      },
+      "cry_detection": {
+        "name": "Detecção de choro"
+      },
+      "danger_zone": {
+        "name": "Zona de perigo"
+      },
+      "motion_area": {
+        "name": "Área de detecção de movimento"
+      },
+      "temperature_alert": {
+        "name": "Alerta de temperatura"
+      },
+      "privacy_mode": {
+        "name": "Modo de privacidade"
+      },
+      "status_indicator": {
+        "name": "Indicador de status"
+      },
+      "flip": {
+        "name": "Inverter imagem"
+      },
+      "time_watermark": {
+        "name": "Marca d'água de horário"
+      },
+      "sd_recording": {
+        "name": "Gravação no cartão SD"
+      },
+      "record_without_audio": {
+        "name": "Gravar sem áudio"
+      },
+      "lullaby": {
+        "name": "Canção de ninar"
+      }
+    },
+    "select": {
+      "motion_detection_sensitivity": {
+        "name": "Sensibilidade da detecção de movimento",
+        "state": {
+          "level_1": "Nível 1",
+          "level_2": "Nível 2",
+          "level_3": "Nível 3",
+          "level_4": "Nível 4",
+          "level_5": "Nível 5"
+        }
+      },
+      "sound_detection_sensitivity": {
+        "name": "Sensibilidade da detecção de som",
+        "state": {
+          "level_1": "Nível 1",
+          "level_2": "Nível 2",
+          "level_3": "Nível 3",
+          "level_4": "Nível 4",
+          "level_5": "Nível 5"
+        }
+      },
+      "danger_zone_sensitivity": {
+        "name": "Sensibilidade da zona de perigo",
+        "state": {
+          "level_1": "Nível 1",
+          "level_2": "Nível 2",
+          "level_3": "Nível 3",
+          "level_4": "Nível 4",
+          "level_5": "Nível 5"
+        }
+      },
+      "night_vision": {
+        "name": "Visão noturna",
+        "state": {
+          "auto": "Automática",
+          "off": "Desligada",
+          "on": "Ligada"
+        }
+      },
+      "recording_mode": {
+        "name": "Modo de gravação",
+        "state": {
+          "event": "Ao detectar",
+          "continuous": "Contínua"
+        }
+      },
+      "lullaby_track": {
+        "name": "Faixa da canção de ninar",
+        "state": {
+          "track_1": "Faixa 1",
+          "track_2": "Faixa 2",
+          "track_3": "Faixa 3",
+          "track_4": "Faixa 4",
+          "track_5": "Faixa 5",
+          "track_6": "Faixa 6",
+          "track_7": "Faixa 7",
+          "track_8": "Faixa 8"
+        }
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Volume do alto-falante"
+      },
+      "lullaby_volume": {
+        "name": "Volume da canção de ninar"
+      },
+      "brightness": {
+        "name": "Brilho"
+      },
+      "contrast": {
+        "name": "Contraste"
+      },
+      "temperature_alert_max": {
+        "name": "Limite superior do alerta de temperatura"
+      },
+      "temperature_alert_min": {
+        "name": "Limite inferior do alerta de temperatura"
+      }
     }
   },
   "issues": {

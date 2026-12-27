@@ -13,17 +13,78 @@ if TYPE_CHECKING:
     from .data import MomcozyBabyMonitorLastEvent
 
 # The data points of a camera, by the number the cloud knows each one by.
+DP_STATUS_INDICATOR: Final = "101"
+DP_FLIP: Final = "103"
+DP_TIME_WATERMARK: Final = "104"
+DP_PRIVACY_MODE: Final = "105"
+DP_MOTION_SENSITIVITY: Final = "106"
+DP_NIGHT_VISION: Final = "108"
 DP_SD_STORAGE: Final = "109"
 DP_SD_STATUS: Final = "110"
+DP_MOTION_DETECTION: Final = "134"
+DP_SOUND_DETECTION: Final = "139"
+DP_SOUND_SENSITIVITY: Final = "140"
 DP_TEMPERATURE: Final = "142"
+DP_SD_RECORDING: Final = "150"
+DP_RECORDING_MODE: Final = "151"
+DP_SPEAKER_VOLUME: Final = "160"
+DP_CRY_DETECTION: Final = "167"
+DP_MOTION_AREA: Final = "168"
 DP_LAST_EVENT: Final = "185"
+DP_CONTRAST: Final = "192"
+DP_BRIGHTNESS: Final = "193"
+DP_RECORD_WITHOUT_AUDIO: Final = "197"
+DP_LULLABY_PLAYING: Final = "233"
+DP_LULLABY_TRACK: Final = "234"
+DP_LULLABY_VOLUME: Final = "235"
+DP_TEMPERATURE_ALERT: Final = "236"
+DP_TEMPERATURE_ALERT_MAX: Final = "240"
+DP_TEMPERATURE_ALERT_MIN: Final = "241"
+DP_DANGER_ZONE: Final = "247"
+DP_DANGER_ZONE_SENSITIVITY: Final = "248"
+
+# The settings an account can change, the one a camera is shared with
+# included. Deliberately not among them: formatting the card and restarting
+# the camera, which are too easy to trigger by accident from a dashboard, and
+# everything that moves the camera, which a shared account is not offered.
+SETTING_DATA_POINTS: Final[frozenset[str]] = frozenset(
+    {
+        DP_STATUS_INDICATOR,
+        DP_FLIP,
+        DP_TIME_WATERMARK,
+        DP_PRIVACY_MODE,
+        DP_MOTION_SENSITIVITY,
+        DP_NIGHT_VISION,
+        DP_MOTION_DETECTION,
+        DP_SOUND_DETECTION,
+        DP_SOUND_SENSITIVITY,
+        DP_SD_RECORDING,
+        DP_RECORDING_MODE,
+        DP_SPEAKER_VOLUME,
+        DP_CRY_DETECTION,
+        DP_MOTION_AREA,
+        DP_CONTRAST,
+        DP_BRIGHTNESS,
+        DP_RECORD_WITHOUT_AUDIO,
+        DP_LULLABY_PLAYING,
+        DP_LULLABY_TRACK,
+        DP_LULLABY_VOLUME,
+        DP_TEMPERATURE_ALERT,
+        DP_TEMPERATURE_ALERT_MAX,
+        DP_TEMPERATURE_ALERT_MIN,
+        DP_DANGER_ZONE,
+        DP_DANGER_ZONE_SENSITIVITY,
+    }
+)
 
 # The data points the entities read. Only these are kept from a poll: the rest
 # of what a device reports includes things that are nobody's business, such as
 # the key of the picture stored with its last event.
-STATE_DATA_POINTS: Final[frozenset[str]] = frozenset(
-    {DP_SD_STORAGE, DP_SD_STATUS, DP_TEMPERATURE}
-)
+STATE_DATA_POINTS: Final[frozenset[str]] = SETTING_DATA_POINTS | {
+    DP_SD_STORAGE,
+    DP_SD_STATUS,
+    DP_TEMPERATURE,
+}
 
 # The camera reports its room temperature in tenths of a degree Celsius.
 TEMPERATURE_SCALE: Final = 0.1
