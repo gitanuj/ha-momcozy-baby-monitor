@@ -27,8 +27,16 @@ ENTRY_DATA = {
     "cameras": [{"device_id": DEVICE_ID, "name": "Feeder", "local_key": LOCAL_KEY}],
 }
 
+# What a camera with a card, a thermometer and a recent detection reports.
 CAMERA_STATES = {
-    DEVICE_ID: {"name": "Feeder", "online": True, "local_key": LOCAL_KEY},
+    DEVICE_ID: {
+        "name": "Feeder",
+        "online": True,
+        "local_key": LOCAL_KEY,
+        "firmware_version": "1.2.3",
+        "data_points": {"109": "2097152|524288|1572864", "110": 1, "142": 215},
+        "last_event": {"type": "sound", "timestamp": 1_700_000_000},
+    },
 }
 
 

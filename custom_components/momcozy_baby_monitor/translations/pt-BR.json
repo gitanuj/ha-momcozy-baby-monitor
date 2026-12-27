@@ -95,6 +95,42 @@
       "motion": {
         "name": "Movimento"
       }
+    },
+    "sensor": {
+      "last_event": {
+        "name": "Último evento"
+      },
+      "last_event_type": {
+        "name": "Tipo do último evento",
+        "state": {
+          "motion": "Movimento",
+          "sound": "Som",
+          "cry": "Choro",
+          "other": "Outro"
+        }
+      },
+      "sd_status": {
+        "name": "Cartão SD",
+        "state": {
+          "normal": "Normal",
+          "abnormal": "Com defeito",
+          "insufficient_space": "Cheio",
+          "formatting": "Formatando",
+          "no_card": "Sem cartão"
+        }
+      },
+      "sd_free": {
+        "name": "Espaço livre no cartão SD"
+      },
+      "sd_used": {
+        "name": "Espaço usado no cartão SD"
+      },
+      "sd_total": {
+        "name": "Capacidade do cartão SD"
+      },
+      "firmware_version": {
+        "name": "Versão do firmware"
+      }
     }
   },
   "issues": {

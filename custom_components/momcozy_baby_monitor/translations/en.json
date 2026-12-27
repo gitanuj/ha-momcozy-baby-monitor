@@ -95,6 +95,42 @@
       "motion": {
         "name": "Motion"
       }
+    },
+    "sensor": {
+      "last_event": {
+        "name": "Last event"
+      },
+      "last_event_type": {
+        "name": "Last event type",
+        "state": {
+          "motion": "Motion",
+          "sound": "Sound",
+          "cry": "Crying",
+          "other": "Other"
+        }
+      },
+      "sd_status": {
+        "name": "SD card",
+        "state": {
+          "normal": "Normal",
+          "abnormal": "Faulty",
+          "insufficient_space": "Full",
+          "formatting": "Formatting",
+          "no_card": "No card"
+        }
+      },
+      "sd_free": {
+        "name": "SD card free space"
+      },
+      "sd_used": {
+        "name": "SD card used space"
+      },
+      "sd_total": {
+        "name": "SD card capacity"
+      },
+      "firmware_version": {
+        "name": "Firmware version"
+      }
     }
   },
   "issues": {

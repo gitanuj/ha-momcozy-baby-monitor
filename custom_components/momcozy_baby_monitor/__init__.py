@@ -36,7 +36,12 @@ if TYPE_CHECKING:
 
     from .data import MomcozyBabyMonitorConfigData, MomcozyBabyMonitorConfigEntry
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.CAMERA]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.CAMERA,
+    Platform.SENSOR,
+]
 
 
 async def async_setup_entry(

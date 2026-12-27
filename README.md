@@ -27,8 +27,17 @@
 |---|---|---|
 | 📹 | **Camera** | Live video plus a cached snapshot for dashboards |
 | 🏃 | **Motion** | Estimates motion from frames the integration already receives |
+| 🌡️ | **Temperature** | The room temperature the camera measures |
+| 🔔 | **Last event** and **Last event type** | When the camera last detected motion, sound or crying, and which |
+| 💾 | **SD card**, free and used space | Whether the card is healthy and how full it is |
+| 🧩 | **Firmware version** | The firmware the camera runs |
 | 🔄 | **Retry connection** | Starts a fresh attempt after power or network recovery |
 | ↩️ | **Release session** | Immediately gives the single video session back to the Momcozy app |
+
+The temperature, event, SD card and firmware sensors are read from the account's
+device list, which is polled anyway: they update once per scan interval, need
+no camera session and do not take the camera away from the Momcozy app. A
+camera only gets the sensors it reports data for.
 
 The integration discovers compatible cameras automatically and groups each
 BM04 into one clean Home Assistant device.
