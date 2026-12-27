@@ -109,13 +109,15 @@ What happens next depends on what the camera sends:
   Home Assistant's ffmpeg installation.
 - **H.264 cameras**: the camera's own stream is wrapped in MPEG-TS and passed
   through untouched.
-- **H.265 cameras** (for example a BM04 at 1920x1080): the stream is transcoded
-  to H.264 while somebody is watching, because most browsers cannot play H.265
-  from Home Assistant. Expect roughly a third to half of one CPU core per
-  viewer on a small x86 machine. Enable **Pass H.265 through** in the options
-  to hand over the camera's own stream at no CPU cost instead; that suits
-  go2rtc, Frigate, recorders and Safari, but Chrome and Firefox will show no
-  picture.
+- **H.265 cameras** (for example a BM04 at 1920x1080): the camera's own stream
+  is wrapped in MPEG-TS and passed through untouched as well, at no CPU cost.
+  Safari, the Home Assistant mobile apps, go2rtc, Frigate and recorders take
+  it, and so do Chrome, Edge and Firefox where the device has a hardware H.265
+  decoder (Edge and Firefox on Windows also need Microsoft's HEVC Video
+  Extensions). If a browser you use shows no picture, turn **Pass H.265
+  through** off in the options: the stream is then transcoded to H.264 while
+  somebody is watching, at roughly a third of one CPU core per viewer on a
+  small x86 machine.
 
 For H.264 and H.265 cameras, snapshots are decoded from the most recent key
 frame, the MJPEG preview advances once per key frame, and the motion sensor is

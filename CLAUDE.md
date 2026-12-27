@@ -120,9 +120,9 @@ The SDK hands those over as whole access units with the camera's capture times
 - `mpegts_muxer.py` wraps the frames in MPEG-TS in-process. A raw elementary
   stream on a pipe has no timestamps, so muxing here is what keeps the camera's
   clock; it also costs nothing.
-- H.264 is served as muxed. H.265 is piped through one ffmpeg per consumer
-  (`transcoder_arguments`) unless the `h265_passthrough` option is on, because
-  browsers other than Safari do not play H.265 from Home Assistant. The
+- H.264 and H.265 are served as muxed. With the `h265_passthrough` option
+  turned off, H.265 is piped through one ffmpeg per consumer
+  (`transcoder_arguments`) for browsers without a hardware H.265 decoder. The
   transcoder's `-probesize` is sized to the opening key frame: left at the
   default, ffmpeg buffers about five seconds before writing anything.
 - A consumer always starts on a key frame, and the tables are repeated before

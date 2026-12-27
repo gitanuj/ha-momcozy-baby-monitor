@@ -168,9 +168,9 @@ class MomcozyBabyMonitorStreamServer:
 
     A camera that sends H.264 is passed through untouched: its frames are only
     wrapped in MPEG-TS, which costs nothing. A camera that sends H.265 is
-    transcoded to H.264 while somebody is watching, because most browsers do
-    not play H.265; an installation whose viewers all do can turn that off and
-    have the stream passed through as well.
+    passed through the same way unless the installation asks for it to be
+    transcoded to H.264 while somebody is watching, for browsers on devices
+    without a hardware H.265 decoder.
 
     It listens on the loopback interface only, and each camera sits behind a
     path token minted per config entry, so the stream is not readable by
@@ -183,7 +183,7 @@ class MomcozyBabyMonitorStreamServer:
         streams: dict[str, CameraStream],
         ffmpeg_binary: str,
         *,
-        transcode_h265: bool = True,
+        transcode_h265: bool = False,
     ) -> None:
         """Describe the streams to serve; no port is bound until one is asked for."""
         self._hass = hass

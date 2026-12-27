@@ -183,21 +183,20 @@ async def test_an_h264_camera_is_passed_through_without_an_encoder(
     assert not Path(str(fake_encoder) + ".pid").exists()
 
 
-async def test_an_h265_camera_is_transcoded_for_the_consumer(
+async def test_an_h265_camera_is_passed_through_without_an_encoder(
     hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
 ):
-    camera_stream.deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    camera_stream.deliver_video(
+        video_frame(0, keyframe=True, codec="h265"), video_frame(1, codec="h265")
+    )
     body = await _read_all(await stream_server.async_url(DEVICE_ID))
     assert body[0] == 0x47
-    assert b"frame-0-" not in body, "the consumer gets what the encoder wrote"
-
-    pid = int(Path(str(fake_encoder) + ".pid").read_text())
-    async with asyncio.timeout(10):
-        while _is_alive(pid):
-            await asyncio.sleep(0.1)
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
 
 
-async def test_an_h265_camera_can_be_passed_through_instead(
+async def test_an_h265_camera_can_be_transcoded_instead(
     hass,
     mock_api_client,
     streams,
@@ -208,19 +207,25 @@ async def test_an_h265_camera_can_be_passed_through_instead(
     entry = MockConfigEntry(
         domain=DOMAIN,
         data=copy.deepcopy(ENTRY_DATA),
-        options={CONF_H265_PASSTHROUGH: True},
+        options={CONF_H265_PASSTHROUGH: False},
         unique_id="user_example_com",
     )
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    streams[DEVICE_ID].deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    streams[DEVICE_ID].deliver_video(
+        video_frame(0, keyframe=True, codec="h265"), video_frame(1, codec="h265")
+    )
     url = await entry.runtime_data.stream_server.async_url(DEVICE_ID)
     body = await _read_all(url)
-    assert b"frame-0-" in body
-    assert b"frame-1-" in body
-    assert not Path(str(fake_encoder) + ".pid").exists()
+    assert body[0] == 0x47
+    assert b"frame-0-" not in body, "the consumer gets what the encoder wrote"
+
+    pid = int(Path(str(fake_encoder) + ".pid").read_text())
+    async with asyncio.timeout(10):
+        while _is_alive(pid):
+            await asyncio.sleep(0.1)
 
 
 async def test_a_video_camera_whose_key_frame_is_gone_is_refused(

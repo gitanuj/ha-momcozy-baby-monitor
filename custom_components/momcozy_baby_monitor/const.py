@@ -29,10 +29,13 @@ DEFAULT_KEEP_CONNECTED = False
 # the device away from the vendor app, so snapshots are cache-only by default.
 DEFAULT_WAKE_ON_SNAPSHOT = False
 
-# Most browsers do not play H.265, over WebRTC or over HLS, so a camera that
-# sends it is transcoded to H.264 while it is being watched. Passing it through
-# costs nothing but only suits installations whose viewers all decode it.
-DEFAULT_H265_PASSTHROUGH = False
+# A camera that sends H.265 is handed to Home Assistant as it is: that costs
+# nothing, and Safari, the mobile apps and Chromium or Firefox on a device with
+# a hardware H.265 decoder all play it. A browser on a device without one shows
+# no picture, and for those the option can be turned off: the stream is then
+# transcoded to H.264 while it is being watched, at a third of a small CPU core
+# per viewer.
+DEFAULT_H265_PASSTHROUGH = True
 
 # How long an on-demand session stays up after the last viewer leaves, so a
 # snapshot or a quick reconnect does not pay for a whole new session.
