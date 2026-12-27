@@ -15,8 +15,10 @@ from .api import MomcozyBabyMonitorApiClient
 from .camera_health import MomcozyBabyMonitorCameraHealth
 from .const import (
     CONF_H265_PASSTHROUGH,
+    CONF_INCLUDE_AUDIO,
     CONF_MOTION_SENSITIVITY,
     DEFAULT_H265_PASSTHROUGH,
+    DEFAULT_INCLUDE_AUDIO,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DOMAIN,
     LOGGER,
@@ -80,6 +82,7 @@ async def async_setup_entry(
         transcode_h265=not entry.options.get(
             CONF_H265_PASSTHROUGH, DEFAULT_H265_PASSTHROUGH
         ),
+        include_audio=entry.options.get(CONF_INCLUDE_AUDIO, DEFAULT_INCLUDE_AUDIO),
     )
     entry.runtime_data = MomcozyBabyMonitorData(
         client=client,

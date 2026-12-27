@@ -57,6 +57,53 @@ def video_frame(
     )
 
 
+@dataclass(frozen=True)
+class FakeAudioFrame:
+    """Stands in for the SDK's audio frame; the integration only reads it."""
+
+    data: bytes
+    timestamp_ms: int
+    codec: str = "pcm_alaw"
+    sample_rate: int = 16000
+    channels: int = 1
+
+
+def audio_frame(
+    index: int, *, codec: str = "pcm_alaw", size: int = 256
+) -> FakeAudioFrame:
+    """Build a run of samples timed the way a camera times its packets."""
+    return FakeAudioFrame(
+        data=bytes([index % 256]) * size,
+        timestamp_ms=1_700_000_000_000 + index * 16,
+        codec=codec,
+    )
+
+
+def deliver_media(
+    stream: FakeCameraStream,
+    *frames: FakeVideoFrame | FakeAudioFrame,
+    interval_seconds: float = 0.02,
+) -> None:
+    """
+    Make a fake stream send audio beside its video, the way a newer SDK does.
+
+    The frames are spaced out, since the audio goes through an encoder process
+    that needs a moment to answer.
+    """
+    video = [frame for frame in frames if isinstance(frame, FakeVideoFrame)]
+    audio = [frame for frame in frames if isinstance(frame, FakeAudioFrame)]
+    stream.deliver_video(*video)
+    stream.audio_codec = audio[0].codec if audio else None
+    stream.audio_sample_rate = audio[0].sample_rate if audio else None
+
+    async def async_media_frames():
+        for frame in frames:
+            yield frame
+            await asyncio.sleep(interval_seconds)
+
+    stream.async_media_frames = async_media_frames
+
+
 class FakeCameraStream:
     """Stands in for the SDK's supervised stream, driven by the tests."""
 

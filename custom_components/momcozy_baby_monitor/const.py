@@ -15,6 +15,7 @@ CONF_KEEP_CONNECTED = "keep_connected"
 CONF_MOTION_SENSITIVITY = "motion_sensitivity"
 CONF_H265_PASSTHROUGH = "h265_passthrough"
 CONF_WAKE_ON_SNAPSHOT = "wake_on_snapshot"
+CONF_INCLUDE_AUDIO = "include_audio"
 
 DEFAULT_SCAN_INTERVAL_SECONDS = 300
 MIN_SCAN_INTERVAL_SECONDS = 60
@@ -36,6 +37,11 @@ DEFAULT_WAKE_ON_SNAPSHOT = False
 # transcoded to H.264 while it is being watched, at a third of a small CPU core
 # per viewer.
 DEFAULT_H265_PASSTHROUGH = True
+
+# A camera with a microphone sends audio beside its video, and a live view is
+# expected to have sound. Turning it off leaves the stream video-only, for an
+# installation that does not want a room's sound reachable from every dashboard.
+DEFAULT_INCLUDE_AUDIO = True
 
 # How long an on-demand session stays up after the last viewer leaves, so a
 # snapshot or a quick reconnect does not pay for a whole new session.

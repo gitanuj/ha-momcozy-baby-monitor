@@ -144,3 +144,71 @@ def test_an_unknown_codec_is_refused():
 def test_an_empty_frame_still_yields_whole_packets():
     frame = FakeVideoFrame("h265", b"", keyframe=False, timestamp_ms=0)
     assert len(MomcozyBabyMonitorMpegTsMuxer("h265").mux(frame)) == PACKET
+
+
+AUDIO_PID = 0x0101
+ADTS_FRAME = b"\xff\xf1\x60\x40\x01\x7f\xfc" + b"aac-frame"
+
+
+def test_a_stream_with_audio_declares_an_aac_track():
+    stream = MomcozyBabyMonitorMpegTsMuxer("h265", audio=True).mux(
+        video_frame(0, keyframe=True)
+    )
+    table = payload(packets(stream)[1])[1:]
+    length = ((table[1] & 0x0F) << 8) | table[2]
+    section = table[: 3 + length]
+    assert crc32_mpeg(section) == 0
+    entries = section[12:-4]
+    assert entries[0] == 0x24
+    assert ((entries[1] & 0x1F) << 8) | entries[2] == VIDEO_PID
+    assert entries[5] == 0x0F, "AAC in ADTS framing"
+    assert ((entries[6] & 0x1F) << 8) | entries[7] == AUDIO_PID
+
+
+def test_an_audio_frame_is_carried_on_its_own_stream_at_its_capture_time():
+    muxer = MomcozyBabyMonitorMpegTsMuxer("h265", audio=True)
+    key = video_frame(0, keyframe=True)
+    muxer.mux(key)
+    stream = muxer.mux_audio(key.timestamp_ms + 1000, ADTS_FRAME)
+    (packet,) = packets(stream)
+    assert pid(packet) == AUDIO_PID
+    assert packet[1] & 0x40, "the packet starts a PES packet"
+    pes = payload(packet)
+    assert pes[:4] == b"\x00\x00\x01\xc0"
+    assert int.from_bytes(pes[4:6], "big") == 8 + len(ADTS_FRAME)
+    assert presentation_time(pes) == 90_000 + 90_000
+    assert pes[14:] == ADTS_FRAME
+
+
+def test_audio_frames_keep_their_own_continuity_and_can_span_packets():
+    muxer = MomcozyBabyMonitorMpegTsMuxer("h264", audio=True)
+    key = video_frame(0, codec="h264", keyframe=True)
+    muxer.mux(key)
+    long_frame = ADTS_FRAME + bytes(400)
+    stream = muxer.mux_audio(key.timestamp_ms, long_frame) + muxer.mux_audio(
+        key.timestamp_ms + 64, ADTS_FRAME
+    )
+    audio = [packet for packet in packets(stream) if pid(packet) == AUDIO_PID]
+    assert [packet[3] & 0x0F for packet in audio] == list(range(len(audio)))
+    assert len(audio) == 4
+    carried = b"".join(payload(packet) for packet in audio[:3])
+    assert carried[14:] == long_frame
+
+
+def test_audio_without_a_picture_to_go_with_is_dropped():
+    muxer = MomcozyBabyMonitorMpegTsMuxer("h265", audio=True)
+    assert muxer.mux_audio(1_700_000_000_000, ADTS_FRAME) == b""
+    key = video_frame(1, keyframe=True)
+    muxer.mux(key)
+    assert muxer.mux_audio(key.timestamp_ms - 1, ADTS_FRAME) == b""
+    assert muxer.mux_audio(key.timestamp_ms, ADTS_FRAME) != b""
+
+
+def test_a_stream_without_audio_carries_none():
+    muxer = MomcozyBabyMonitorMpegTsMuxer("h265")
+    key = video_frame(0, keyframe=True)
+    stream = muxer.mux(key)
+    assert muxer.mux_audio(key.timestamp_ms, ADTS_FRAME) == b""
+    table = payload(packets(stream)[1])[1:]
+    length = ((table[1] & 0x0F) << 8) | table[2]
+    assert len(table[: 3 + length][12:-4]) == 5

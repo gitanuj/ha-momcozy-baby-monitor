@@ -11,10 +11,12 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_H265_PASSTHROUGH,
+    CONF_INCLUDE_AUDIO,
     CONF_KEEP_CONNECTED,
     CONF_MOTION_SENSITIVITY,
     CONF_WAKE_ON_SNAPSHOT,
     DEFAULT_H265_PASSTHROUGH,
+    DEFAULT_INCLUDE_AUDIO,
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DEFAULT_WAKE_ON_SNAPSHOT,
@@ -62,6 +64,10 @@ class MomcozyBabyMonitorOptionsFlow(OptionsFlow):
                         default=options.get(
                             CONF_H265_PASSTHROUGH, DEFAULT_H265_PASSTHROUGH
                         ),
+                    ): selector.BooleanSelector(),
+                    vol.Optional(
+                        CONF_INCLUDE_AUDIO,
+                        default=options.get(CONF_INCLUDE_AUDIO, DEFAULT_INCLUDE_AUDIO),
                     ): selector.BooleanSelector(),
                     vol.Optional(
                         CONF_MOTION_SENSITIVITY,

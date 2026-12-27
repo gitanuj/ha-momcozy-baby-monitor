@@ -1,4 +1,4 @@
-"""Wraps an H.264 or H.265 elementary stream in MPEG-TS, without re-encoding."""
+"""Wraps H.264 or H.265 video, and AAC audio beside it, in MPEG-TS."""
 
 from __future__ import annotations
 
@@ -19,10 +19,14 @@ _PCR_FIELD_LENGTH = 6
 _PAT_PID = 0x0000
 _PMT_PID = 0x1000
 _VIDEO_PID = 0x0100
+_AUDIO_PID = 0x0101
 _PROGRAM_NUMBER = 1
 _TABLE_ID_PAT = 0x00
 _TABLE_ID_PMT = 0x02
 _VIDEO_STREAM_ID = 0xE0
+_AUDIO_STREAM_ID = 0xC0
+_AUDIO_STREAM_TYPE = 0x0F
+_PES_TIMESTAMP_HEADER = b"\x80\x80\x05"
 _CLOCK_HZ = 90_000
 _TIMESTAMP_MASK = (1 << 33) - 1
 
@@ -87,12 +91,17 @@ class MomcozyBabyMonitorMpegTsMuxer:
 
     The tables are repeated ahead of every key frame, so a consumer can start
     reading at any of them.
+
+    A stream built with ``audio`` also declares an AAC track, whose ADTS
+    frames are placed on the same clock as the video by the capture times they
+    are given with.
     """
 
-    def __init__(self, codec: str) -> None:
-        """Describe the stream by the codec its frames are encoded with."""
+    def __init__(self, codec: str, *, audio: bool = False) -> None:
+        """Describe the stream by its video codec and whether it carries audio."""
         self._stream_type = _STREAM_TYPES[codec]
         self._delimiter = _ACCESS_UNIT_DELIMITERS[codec]
+        self._audio = audio
         self._counters: dict[int, int] = {}
         self._first_timestamp_ms: int | None = None
 
@@ -108,13 +117,35 @@ class MomcozyBabyMonitorMpegTsMuxer:
         pes = (
             b"\x00\x00\x01"
             + bytes([_VIDEO_STREAM_ID])
-            + b"\x00\x00\x80\x80\x05"
+            + b"\x00\x00"
+            + _PES_TIMESTAMP_HEADER
             + _timestamp(0x2, ticks)
             + self._delimiter
             + frame.data
         )
         packets += self._packetize(pes, ticks, frame.keyframe)
         return bytes(packets)
+
+    def mux_audio(self, timestamp_ms: int, frame: bytes) -> bytes:
+        """
+        Return the transport packets that carry one ADTS frame of AAC.
+
+        Audio from before the first video frame has no picture to go with and
+        no place on a clock that starts there, so it is dropped.
+        """
+        first = self._first_timestamp_ms
+        if not self._audio or first is None or timestamp_ms < first:
+            return b""
+        elapsed_ms = timestamp_ms - first
+        ticks = (_START_TICKS + elapsed_ms * _CLOCK_HZ // 1000) & _TIMESTAMP_MASK
+        body = _PES_TIMESTAMP_HEADER + _timestamp(0x2, ticks) + frame
+        pes = (
+            b"\x00\x00\x01"
+            + bytes([_AUDIO_STREAM_ID])
+            + len(body).to_bytes(2, "big")
+            + body
+        )
+        return self._packetize(pes, None, keyframe=False, pid=_AUDIO_PID)
 
     def _tables(self) -> bytes:
         """Build the program association and program map tables."""
@@ -128,7 +159,14 @@ class MomcozyBabyMonitorMpegTsMuxer:
             + b"\xf0\x00"
             + bytes([self._stream_type])
             + (0xE000 | _VIDEO_PID).to_bytes(2, "big")
-            + b"\xf0\x00",
+            + b"\xf0\x00"
+            + (
+                bytes([_AUDIO_STREAM_TYPE])
+                + (0xE000 | _AUDIO_PID).to_bytes(2, "big")
+                + b"\xf0\x00"
+                if self._audio
+                else b""
+            ),
         )
         return self._table_packet(_PAT_PID, pat) + self._table_packet(_PMT_PID, pmt)
 
@@ -144,13 +182,26 @@ class MomcozyBabyMonitorMpegTsMuxer:
         self._counters[pid] = (counter + 1) & 0x0F
         return bytes([_SYNC_BYTE, start | (pid >> 8), pid & 0xFF, control | counter])
 
-    def _packetize(self, pes: bytes, ticks: int, keyframe: bool) -> bytes:  # noqa: FBT001
-        """Split one PES packet into transport packets, the first carrying the clock."""
+    def _packetize(
+        self,
+        pes: bytes,
+        ticks: int | None,
+        keyframe: bool,  # noqa: FBT001
+        pid: int = _VIDEO_PID,
+    ) -> bytes:
+        """
+        Split one PES packet into transport packets.
+
+        The first packet of a video frame carries the program clock, which is
+        why video is given its time here and audio is not.
+        """
         packets = bytearray()
-        reference = (ticks - _PCR_LEAD_TICKS) & _TIMESTAMP_MASK
-        adaptation: bytes | None = bytes(
-            [_PCR_FLAG | (_RANDOM_ACCESS_FLAG if keyframe else 0)]
-        ) + ((reference << 15) | 0x7E00).to_bytes(_PCR_FIELD_LENGTH, "big")
+        adaptation: bytes | None = None
+        if ticks is not None:
+            reference = (ticks - _PCR_LEAD_TICKS) & _TIMESTAMP_MASK
+            adaptation = bytes(
+                [_PCR_FLAG | (_RANDOM_ACCESS_FLAG if keyframe else 0)]
+            ) + ((reference << 15) | 0x7E00).to_bytes(_PCR_FIELD_LENGTH, "big")
         cursor = 0
         start = _PAYLOAD_START
         while cursor < len(pes):
@@ -161,9 +212,9 @@ class MomcozyBabyMonitorMpegTsMuxer:
             cursor += len(chunk)
             adaptation = _stuffed(adaptation, room - len(chunk))
             if adaptation is None:
-                packets += self._header(_VIDEO_PID, start, _PAYLOAD_ONLY)
+                packets += self._header(pid, start, _PAYLOAD_ONLY)
             else:
-                packets += self._header(_VIDEO_PID, start, _ADAPTATION_AND_PAYLOAD)
+                packets += self._header(pid, start, _ADAPTATION_AND_PAYLOAD)
                 packets += bytes([len(adaptation)]) + adaptation
             packets += chunk
             adaptation = None

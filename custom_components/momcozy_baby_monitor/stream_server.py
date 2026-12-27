@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from aiohttp import web
 
+from .audio_encoder import MomcozyBabyMonitorAudioEncoder
 from .const import LOGGER
 from .mpegts_muxer import MomcozyBabyMonitorMpegTsMuxer
 
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from homeassistant.core import HomeAssistant
-    from tuya_ipc_p2p_sdk import CameraStream
+    from tuya_ipc_p2p_sdk import AudioFrame, CameraStream, VideoFrame
 
 # The camera sends a couple of frames a second and a JPEG sequence carries no
 # timestamps, so an encoder times the frames off its own assumed rate and
@@ -42,6 +43,21 @@ _PROBE_OVERHEAD_DIVISOR = 32
 _PROBE_MARGIN_BYTES = 16384
 
 _H265 = "h265"
+
+# A camera starts sending audio a moment after its video, so a consumer that
+# arrives with a cold session waits this long for audio to show up before the
+# stream is declared to have none.
+_AUDIO_WAIT_SECONDS = 2.5
+_AUDIO_POLL_SECONDS = 0.05
+
+# The stream opens with a key frame and the first encoded audio right behind
+# it, so that whatever reads it finds both tracks at once. This is how long
+# the opening waits for the encoder before going ahead with video alone.
+_AUDIO_START_SECONDS = 1.5
+
+# A consumer that interleaves the two tracks holds video back while it waits
+# for audio. If the camera's audio stops, this bounds the wait.
+_MAX_INTERLEAVE_MICROSECONDS = 500_000
 
 _READ_CHUNK_BYTES = 65536
 _SHUTDOWN_GRACE_SECONDS = 2
@@ -113,6 +129,9 @@ def transcoder_arguments(keyframe_bytes: int) -> list[str]:
     bitrate its default amount is many seconds of video. The stream opens with
     a key frame, which holds everything there is to find, so the amount is cut
     to the size of that frame plus a margin for the packets wrapped around it.
+
+    The audio track, when the stream has one, is already AAC and is copied.
+    Its first frame follows the key frame directly, inside that margin.
     """
     probe_bytes = (
         keyframe_bytes + keyframe_bytes // _PROBE_OVERHEAD_DIVISOR + _PROBE_MARGIN_BYTES
@@ -132,7 +151,12 @@ def transcoder_arguments(keyframe_bytes: int) -> list[str]:
         "mpegts",
         "-i",
         "pipe:0",
-        "-an",
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        "-c:a",
+        "copy",
         "-c:v",
         "libx264",
         "-preset",
@@ -145,6 +169,8 @@ def transcoder_arguments(keyframe_bytes: int) -> list[str]:
         "0",
         "-force_key_frames",
         f"expr:gte(t,n_forced*{_KEYFRAME_INTERVAL_SECONDS})",
+        "-max_interleave_delta",
+        str(_MAX_INTERLEAVE_MICROSECONDS),
         "-f",
         "mpegts",
         "pipe:1",
@@ -172,6 +198,11 @@ class MomcozyBabyMonitorStreamServer:
     transcoded to H.264 while somebody is watching, for browsers on devices
     without a hardware H.265 decoder.
 
+    A camera with a microphone sends G.711 audio beside its video. It is
+    encoded as AAC, one small encoder per consumer, and carried as a second
+    track of the same stream, timed by the capture times the camera stamps on
+    both. It can be turned off, which leaves the stream video-only.
+
     It listens on the loopback interface only, and each camera sits behind a
     path token minted per config entry, so the stream is not readable by
     anything that cannot already read this integration's memory.
@@ -184,12 +215,14 @@ class MomcozyBabyMonitorStreamServer:
         ffmpeg_binary: str,
         *,
         transcode_h265: bool = False,
+        include_audio: bool = True,
     ) -> None:
         """Describe the streams to serve; no port is bound until one is asked for."""
         self._hass = hass
         self._streams = streams
         self._ffmpeg_binary = ffmpeg_binary
         self._transcode_h265 = transcode_h265
+        self._include_audio = include_audio
         self._token = secrets.token_urlsafe(16)
         self._consumer_listeners: dict[str, Callable[[], None]] = {}
         self._runner: web.AppRunner | None = None
@@ -286,12 +319,18 @@ class MomcozyBabyMonitorStreamServer:
                 return await self._async_serve_encoded(
                     request,
                     transcoder_arguments(len(keyframe.data)),
-                    _async_feed_video(stream),
+                    self._feed(stream),
                 )
-            return await _async_serve_video(request, stream)
+            return await _async_serve_video(request, self._feed(stream))
         return await self._async_serve_encoded(
             request, encoder_arguments(), _async_feed_images(stream)
         )
+
+    def _feed(self, stream: CameraStream) -> AsyncIterator[bytes]:
+        """Return one camera's stream as MPEG-TS, with its audio when wanted."""
+        if self._include_audio and hasattr(stream, "async_media_frames"):
+            return _async_feed_media(stream, self._ffmpeg_binary)
+        return _async_feed_video(stream)
 
     async def _async_serve_encoded(
         self,
@@ -324,7 +363,7 @@ class MomcozyBabyMonitorStreamServer:
 
 
 async def _async_serve_video(
-    request: web.Request, stream: CameraStream
+    request: web.Request, source: AsyncIterator[bytes]
 ) -> web.StreamResponse:
     """
     Pass one camera's video stream through for as long as the consumer reads.
@@ -339,8 +378,9 @@ async def _async_serve_video(
     with contextlib.suppress(
         TimeoutError, ConnectionResetError, ConnectionError, BrokenPipeError
     ):
-        async for packets in _async_feed_video(stream):
-            await response.write(packets)
+        async with contextlib.aclosing(source) as packets_source:  # type: ignore[type-var]
+            async for packets in packets_source:
+                await response.write(packets)
     return response
 
 
@@ -351,6 +391,120 @@ async def _async_feed_video(stream: CameraStream) -> AsyncIterator[bytes]:
         if muxer is None:
             muxer = MomcozyBabyMonitorMpegTsMuxer(frame.codec)
         yield muxer.mux(frame)
+
+
+async def _async_wait_for_audio(stream: CameraStream) -> str | None:
+    """
+    Wait a moment for the session to show what audio the camera sends.
+
+    Returns its codec, or ``None`` when there is no audio or none that can be
+    encoded.
+    """
+    waited = 0.0
+    while stream.audio_codec is None and waited < _AUDIO_WAIT_SECONDS:
+        await asyncio.sleep(_AUDIO_POLL_SECONDS)
+        waited += _AUDIO_POLL_SECONDS
+    codec = stream.audio_codec
+    return codec if MomcozyBabyMonitorAudioEncoder.supports(codec) else None
+
+
+async def _async_feed_media(
+    stream: CameraStream, ffmpeg_binary: str
+) -> AsyncIterator[bytes]:
+    """
+    Yield one camera's video and audio as MPEG-TS, until its session ends.
+
+    A camera that sends no audio, or audio that cannot be encoded, is served
+    video-only.
+    """
+    codec = await _async_wait_for_audio(stream)
+    sample_rate = stream.audio_sample_rate
+    if codec is None or not sample_rate:
+        async for packets in _async_feed_video(stream):
+            yield packets
+        return
+
+    encoder = MomcozyBabyMonitorAudioEncoder(ffmpeg_binary, codec, sample_rate)
+    await encoder.async_start()
+    packer = _MediaPacker(encoder)
+    try:
+        async for frame in stream.async_media_frames():
+            packets = packer.push(frame)
+            if packets:
+                yield packets
+    finally:
+        await encoder.async_close()
+
+
+class _MediaPacker:
+    """
+    Interleaves one consumer's video with the audio its encoder hands back.
+
+    The video is only wrapped; the audio goes through the encoder, which
+    returns its frames a moment later. The stream is opened once the first of
+    them is there — key frame, then audio, then the rest of the video that was
+    held meanwhile — so a reader that probes the start of the stream finds
+    both tracks. An encoder that produces nothing in time leaves the stream
+    video-only rather than holding the picture back.
+    """
+
+    def __init__(self, encoder: MomcozyBabyMonitorAudioEncoder) -> None:
+        """Start holding video until the encoder has produced audio."""
+        self._encoder = encoder
+        self._deadline = asyncio.get_running_loop().time() + _AUDIO_START_SECONDS
+        self._muxer: MomcozyBabyMonitorMpegTsMuxer | None = None
+        self._held: list[VideoFrame] = []
+        self._encoded: list[tuple[int, bytes]] = []
+
+    def push(self, frame: VideoFrame | AudioFrame) -> bytes:
+        """Take one frame from the camera and return the packets now ready."""
+        video: VideoFrame | None = None
+        if _is_audio(frame):
+            self._encoder.write(cast("AudioFrame", frame))
+        else:
+            video = cast("VideoFrame", frame)
+        self._encoded += self._encoder.take()
+        muxer = self._muxer
+        if muxer is None:
+            return self._open(video)
+        packets = bytearray()
+        if video is not None:
+            packets += muxer.mux(video)
+        packets += self._mux_audio(muxer)
+        return bytes(packets)
+
+    def _open(self, video: VideoFrame | None) -> bytes:
+        """Open the stream if it can be opened yet, and return its first packets."""
+        if video is not None:
+            self._held.append(video)
+        waiting = asyncio.get_running_loop().time() < self._deadline
+        if not self._held or (not self._encoded and waiting):
+            return b""
+        if not self._encoded:
+            LOGGER.debug("No audio was encoded in time; streaming video only")
+        muxer = MomcozyBabyMonitorMpegTsMuxer(
+            self._held[0].codec, audio=bool(self._encoded)
+        )
+        self._muxer = muxer
+        packets = bytearray(muxer.mux(self._held[0]))
+        packets += self._mux_audio(muxer)
+        for later in self._held[1:]:
+            packets += muxer.mux(later)
+        self._held.clear()
+        return bytes(packets)
+
+    def _mux_audio(self, muxer: MomcozyBabyMonitorMpegTsMuxer) -> bytes:
+        """Wrap the audio frames encoded so far."""
+        packets = bytearray()
+        for timestamp_ms, data in self._encoded:
+            packets += muxer.mux_audio(timestamp_ms, data)
+        self._encoded.clear()
+        return bytes(packets)
+
+
+def _is_audio(frame: VideoFrame | AudioFrame) -> bool:
+    """Tell an audio frame from a video frame by what only audio has."""
+    return hasattr(frame, "sample_rate")
 
 
 async def _async_feed_images(stream: CameraStream) -> AsyncIterator[bytes]:
@@ -372,9 +526,10 @@ async def _async_feed_encoder(
     with contextlib.suppress(
         BrokenPipeError, ConnectionResetError, asyncio.IncompleteReadError
     ):
-        async for chunk in source:
-            stdin.write(chunk)
-            await stdin.drain()
+        async with contextlib.aclosing(source) as chunks:  # type: ignore[type-var]
+            async for chunk in chunks:
+                stdin.write(chunk)
+                await stdin.drain()
         stdin.close()
 
 

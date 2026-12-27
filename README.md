@@ -119,6 +119,15 @@ What happens next depends on what the camera sends:
   somebody is watching, at roughly a third of one CPU core per viewer on a
   small x86 machine.
 
+H.264 and H.265 cameras also send what their microphone hears, as G.711. It is
+encoded as AAC while somebody is watching and carried as a second track of the
+same stream, kept in step with the picture by the capture times the camera
+stamps on both. Sound therefore plays wherever Home Assistant plays the
+camera's stream with audio. Turn **Include audio** off in the options for a
+video-only stream — with it on, anyone who can open the camera in Home
+Assistant can also listen to the room. Audio is one-way: talking back through
+the camera's speaker is not supported.
+
 For H.264 and H.265 cameras, snapshots are decoded from the most recent key
 frame, the MJPEG preview advances once per key frame, and the motion sensor is
 not available.

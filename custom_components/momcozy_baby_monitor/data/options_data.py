@@ -13,3 +13,4 @@ class MomcozyBabyMonitorOptionsData(TypedDict, total=False):
     motion_sensitivity: NotRequired[float]
     h265_passthrough: NotRequired[bool]
     wake_on_snapshot: NotRequired[bool]
+    include_audio: NotRequired[bool]
