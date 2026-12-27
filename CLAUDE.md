@@ -91,7 +91,7 @@ session a minute after the last viewer leaves.
 
 ### The stream source has to be H.264, paced, and square-pixelled
 
-A JPEG camera produces MJPEG. Home Assistant's own preview and snapshots
+The device only ever produces MJPEG. Home Assistant's own preview and snapshots
 take that as it is, but everything reached through `stream_source` is a
 separate ffmpeg process, and those consumers do not accept MJPEG: the HLS
 playlist comes out as `CODECS="mp4v"`, which no browser decodes, and a HomeKit
@@ -120,11 +120,9 @@ The SDK hands those over as whole access units with the camera's capture times
 - `mpegts_muxer.py` wraps the frames in MPEG-TS in-process. A raw elementary
   stream on a pipe has no timestamps, so muxing here is what keeps the camera's
   clock; it also costs nothing.
-- H.264 is served as muxed. H.265 is piped through one ffmpeg per consumer
-  (`transcoder_arguments`) unless the `h265_passthrough` option is on, because
-  browsers other than Safari do not play H.265 from Home Assistant. The
-  transcoder's `-probesize` is sized to the opening key frame: left at the
-  default, ffmpeg buffers about five seconds before writing anything.
+- H.264 and H.265 are both served as muxed; nothing is transcoded. A browser
+  without an H.265 decoder shows no picture for an H.265 camera, and Home
+  Assistant gives no explanation when that happens.
 - A consumer always starts on a key frame, and the tables are repeated before
   every key frame.
 - `still_decoder.py` decodes the latest key frame to a JPEG for snapshots,

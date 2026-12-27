@@ -57,18 +57,17 @@ async def async_setup_entry(
 
 class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
     """
-    One Tuya IPC camera, served as a stream, as MJPEG and as JPEG snapshots.
+    One Tuya IPC camera, served as MJPEG and JPEG snapshots.
 
-    Some of these devices speak MJPEG and nothing else. This entity serves
-    that directly as multipart MJPEG, and additionally publishes a loopback
-    URL as its stream source, because every ffmpeg-based consumer — the
-    HomeKit bridges above all — is a separate process that can only be handed
-    a URL, and refuses a camera that offers none.
+    The device speaks MJPEG and nothing else. This entity serves it directly
+    as multipart MJPEG, and additionally publishes a loopback URL as its
+    stream source, because every ffmpeg-based consumer — the HomeKit bridges
+    above all — is a separate process that can only be handed a URL, and
+    refuses a camera that offers none.
 
-    Others send H.264 or H.265. Their stream source is that stream, passed
-    through; snapshots are cut from its key frames, and the MJPEG endpoint
-    shows one picture per key frame, since decoding every frame for it would
-    cost a decoder running for as long as anybody watches.
+    A camera that sends H.264 or H.265 instead has that stream passed through
+    as its stream source; snapshots are cut from its key frames, and the MJPEG
+    endpoint shows one picture per key frame.
     """
 
     _attr_name = None
