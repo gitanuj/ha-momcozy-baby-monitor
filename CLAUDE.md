@@ -91,7 +91,7 @@ session a minute after the last viewer leaves.
 
 ### The stream source has to be H.264, paced, and square-pixelled
 
-The device only ever produces MJPEG. Home Assistant's own preview and snapshots
+A JPEG camera produces MJPEG. Home Assistant's own preview and snapshots
 take that as it is, but everything reached through `stream_source` is a
 separate ffmpeg process, and those consumers do not accept MJPEG: the HLS
 playlist comes out as `CODECS="mp4v"`, which no browser decodes, and a HomeKit
@@ -110,6 +110,27 @@ ratio of 4:3, so a 640x480 frame claims a 16:9 display and every player
 stretches it. Snapshots never show the fault — an `<img>` ignores the field —
 so this only ever surfaces once the stream plays, which is what makes it easy
 to reintroduce.
+
+### Cameras that send H.264 or H.265 skip all of that
+
+Some cameras (a BM04 at 1080p sends H.265) deliver RTP video instead of JPEG.
+The SDK hands those over as whole access units with the camera's capture times
+(`async_video_frames`, `last_keyframe`), and `last_frame` stays `None`.
+
+- `mpegts_muxer.py` wraps the frames in MPEG-TS in-process. A raw elementary
+  stream on a pipe has no timestamps, so muxing here is what keeps the camera's
+  clock; it also costs nothing.
+- H.264 is served as muxed. H.265 is piped through one ffmpeg per consumer
+  (`transcoder_arguments`) unless the `h265_passthrough` option is on, because
+  browsers other than Safari do not play H.265 from Home Assistant. The
+  transcoder's `-probesize` is sized to the opening key frame: left at the
+  default, ffmpeg buffers about five seconds before writing anything.
+- A consumer always starts on a key frame, and the tables are repeated before
+  every key frame.
+- `still_decoder.py` decodes the latest key frame to a JPEG for snapshots,
+  cached per key frame; the MJPEG endpoint shows one still per key frame.
+- Motion detection reads JPEG frames only, so it reports nothing for these
+  cameras.
 
 Nothing binds a port or spawns an encoder until `stream_source` is called, and
 one encoder runs per consumer rather than one shared by all: at this

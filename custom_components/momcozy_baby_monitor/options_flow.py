@@ -10,9 +10,11 @@ from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_H265_PASSTHROUGH,
     CONF_KEEP_CONNECTED,
     CONF_MOTION_SENSITIVITY,
     CONF_WAKE_ON_SNAPSHOT,
+    DEFAULT_H265_PASSTHROUGH,
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DEFAULT_WAKE_ON_SNAPSHOT,
@@ -53,6 +55,12 @@ class MomcozyBabyMonitorOptionsFlow(OptionsFlow):
                         CONF_WAKE_ON_SNAPSHOT,
                         default=options.get(
                             CONF_WAKE_ON_SNAPSHOT, DEFAULT_WAKE_ON_SNAPSHOT
+                        ),
+                    ): selector.BooleanSelector(),
+                    vol.Optional(
+                        CONF_H265_PASSTHROUGH,
+                        default=options.get(
+                            CONF_H265_PASSTHROUGH, DEFAULT_H265_PASSTHROUGH
                         ),
                     ): selector.BooleanSelector(),
                     vol.Optional(

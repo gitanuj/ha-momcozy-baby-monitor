@@ -18,15 +18,17 @@ from .const import (
     IDLE_SHUTDOWN_SECONDS,
     LOGGER,
     MJPEG_BOUNDARY,
+    MJPEG_WARMUP_SECONDS,
     SNAPSHOT_WARMUP_SECONDS,
 )
 from .entity import MomcozyBabyMonitorEntity
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
 
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from tuya_ipc_p2p_sdk import CameraStream
 
     from .coordinator import MomcozyBabyMonitorDataUpdateCoordinator
     from .data import MomcozyBabyMonitorCameraConfig, MomcozyBabyMonitorConfigEntry
@@ -55,13 +57,18 @@ async def async_setup_entry(
 
 class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
     """
-    One Tuya IPC camera, served as MJPEG and JPEG snapshots.
+    One Tuya IPC camera, served as a stream, as MJPEG and as JPEG snapshots.
 
-    The device speaks MJPEG and nothing else. This entity serves it directly
-    as multipart MJPEG, and additionally publishes a loopback URL as its
-    stream source, because every ffmpeg-based consumer — the HomeKit bridges
-    above all — is a separate process that can only be handed a URL, and
-    refuses a camera that offers none.
+    Some of these devices speak MJPEG and nothing else. This entity serves
+    that directly as multipart MJPEG, and additionally publishes a loopback
+    URL as its stream source, because every ffmpeg-based consumer — the
+    HomeKit bridges above all — is a separate process that can only be handed
+    a URL, and refuses a camera that offers none.
+
+    Others send H.264 or H.265. Their stream source is that stream, passed
+    through; snapshots are cut from its key frames, and the MJPEG endpoint
+    shows one picture per key frame, since decoding every frame for it would
+    cost a decoder running for as long as anybody watches.
     """
 
     _attr_name = None
@@ -141,11 +148,46 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         stream = self.camera_stream
         if stream.last_frame is not None:
             return stream.last_frame
+        if stream.last_keyframe is not None:
+            return await self._async_still(stream)
         if not stream.running and not self.wake_on_snapshot:
             return None
         await self._async_ensure_streaming()
         self._schedule_idle_shutdown()
-        return await stream.async_wait_for_frame(SNAPSHOT_WARMUP_SECONDS)
+        frame = await stream.async_wait_for_frame(SNAPSHOT_WARMUP_SECONDS)
+        if frame is not None:
+            return frame
+        return await self._async_still(stream)
+
+    async def _async_still(self, stream: CameraStream) -> bytes | None:
+        """Return a JPEG of the most recent key frame of a video stream."""
+        keyframe = stream.last_keyframe
+        if keyframe is None:
+            return None
+        decoder = self.coordinator.config_entry.runtime_data.still_decoder
+        return await decoder.async_decode(self._device_id, keyframe)
+
+    async def _async_stills(self, stream: CameraStream) -> AsyncIterator[bytes]:
+        """Yield a JPEG for every key frame of a video stream, until it ends."""
+        async for frame in stream.async_video_frames():
+            if not frame.keyframe:
+                continue
+            still = await self._async_still(stream)
+            if still is not None:
+                yield still
+
+    async def _async_mjpeg_frames(self) -> AsyncIterator[bytes]:
+        """Yield the images the MJPEG endpoint writes, whatever the camera sends."""
+        stream = self.camera_stream
+        if stream.last_frame is None:
+            await stream.async_wait_for_frame(MJPEG_WARMUP_SECONDS)
+        frames = (
+            self._async_stills(stream)
+            if stream.last_frame is None and stream.last_keyframe is not None
+            else stream.async_frames()
+        )
+        async for frame in frames:
+            yield frame
 
     async def handle_async_mjpeg_stream(
         self, request: web.Request
@@ -166,7 +208,7 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         )
         await response.prepare(request)
         try:
-            async for frame in self.camera_stream.async_frames():
+            async for frame in self._async_mjpeg_frames():
                 await response.write((_PART_HEADER % len(frame)).encode())
                 await response.write(frame)
                 await response.write(b"\r\n")

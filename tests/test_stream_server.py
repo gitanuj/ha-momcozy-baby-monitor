@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import os
 from pathlib import Path
 
 import aiohttp
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.momcozy_baby_monitor.const import CONF_H265_PASSTHROUGH, DOMAIN
 from custom_components.momcozy_baby_monitor.stream_server import (
     OUTPUT_FRAME_RATE,
     encoder_arguments,
+    transcoder_arguments,
 )
-from tests.doubles import DEVICE_ID, JPEG
+from tests.doubles import DEVICE_ID, ENTRY_DATA, JPEG, video_frame
 
 
 async def _read_encoded(
@@ -154,3 +158,97 @@ async def test_nothing_binds_a_port_until_a_url_is_asked_for(
     assert stream_server._runner is None
     assert await stream_server.async_url("not-a-camera") is None
     assert stream_server._runner is None
+
+
+async def _read_all(url: str, deadline_seconds: float = 30.0) -> bytes:
+    """Read a stream the server ends by itself."""
+    async with aiohttp.ClientSession() as session, session.get(url) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "video/mp2t"
+        async with asyncio.timeout(deadline_seconds):
+            return await response.read()
+
+
+async def test_an_h264_camera_is_passed_through_without_an_encoder(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    camera_stream.deliver_video(
+        video_frame(0, codec="h264", keyframe=True), video_frame(1, codec="h264")
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert len(body) % 188 == 0
+    assert body[0] == 0x47
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_an_h265_camera_is_transcoded_for_the_consumer(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    camera_stream.deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert body[0] == 0x47
+    assert b"frame-0-" not in body, "the consumer gets what the encoder wrote"
+
+    pid = int(Path(str(fake_encoder) + ".pid").read_text())
+    async with asyncio.timeout(10):
+        while _is_alive(pid):
+            await asyncio.sleep(0.1)
+
+
+async def test_an_h265_camera_can_be_passed_through_instead(
+    hass,
+    mock_api_client,
+    streams,
+    enable_custom_integrations,
+    socket_enabled,
+    fake_encoder,
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=copy.deepcopy(ENTRY_DATA),
+        options={CONF_H265_PASSTHROUGH: True},
+        unique_id="user_example_com",
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    streams[DEVICE_ID].deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    url = await entry.runtime_data.stream_server.async_url(DEVICE_ID)
+    body = await _read_all(url)
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_a_video_camera_whose_key_frame_is_gone_is_refused(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream
+):
+    calls = 0
+
+    async def no_image(_timeout):
+        nonlocal calls
+        calls += 1
+
+    camera_stream.async_wait_for_frame = no_image
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(await stream_server.async_url(DEVICE_ID)) as response,
+    ):
+        assert response.status == 503
+    assert calls == 1
+
+
+def test_the_transcoder_reads_mpeg_ts_and_produces_h264_without_a_long_probe():
+    arguments = transcoder_arguments(100_000)
+    assert arguments[arguments.index("-f") + 1] == "mpegts"
+    assert arguments[arguments.index("-i") + 1] == "pipe:0"
+    assert arguments[arguments.index("-c:v") + 1] == "libx264"
+    assert arguments[-3:] == ["-f", "mpegts", "pipe:1"]
+    # ffmpeg reads this much before it writes anything, so it is sized to the
+    # key frame the stream opens with rather than left at seconds of video.
+    probe = int(arguments[arguments.index("-probesize") + 1])
+    assert 100_000 < probe < 125_000
+    assert int(transcoder_arguments(200_000)[arguments.index("-probesize") + 1]) > probe

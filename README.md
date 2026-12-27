@@ -100,9 +100,26 @@ are redacted automatically.
 Momcozy authentication returns delegated Tuya credentials. The companion
 [`tuya-ipc-p2p-sdk`](https://github.com/roquerodrigo/tuya-ipc-p2p-sdk)
 handles Tuya gateway login, MQTT signalling, and encrypted relay transport,
-then gives JPEG frames to this integration. Home Assistant previews use those
-frames directly; consumers that require H.264 receive a loopback MPEG-TS
-stream encoded by Home Assistant's ffmpeg installation.
+then gives the camera's frames to this integration.
+
+What happens next depends on what the camera sends:
+
+- **JPEG cameras** (640x480): Home Assistant previews use the frames directly;
+  consumers that require H.264 receive a loopback MPEG-TS stream encoded by
+  Home Assistant's ffmpeg installation.
+- **H.264 cameras**: the camera's own stream is wrapped in MPEG-TS and passed
+  through untouched.
+- **H.265 cameras** (for example a BM04 at 1920x1080): the stream is transcoded
+  to H.264 while somebody is watching, because most browsers cannot play H.265
+  from Home Assistant. Expect roughly a third to half of one CPU core per
+  viewer on a small x86 machine. Enable **Pass H.265 through** in the options
+  to hand over the camera's own stream at no CPU cost instead; that suits
+  go2rtc, Frigate, recorders and Safari, but Chrome and Firefox will show no
+  picture.
+
+For H.264 and H.265 cameras, snapshots are decoded from the most recent key
+frame, the MJPEG preview advances once per key frame, and the motion sensor is
+not available.
 
 Video is therefore **cloud coordinated and not fully local**. Home Assistant
 stores the Momcozy password in config-entry storage so it can reconnect after
