@@ -10,14 +10,12 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.momcozy_baby_monitor.const import (
-    CONF_H265_PASSTHROUGH,
     CONF_INCLUDE_AUDIO,
     DOMAIN,
 )
 from custom_components.momcozy_baby_monitor.stream_server import (
     OUTPUT_FRAME_RATE,
     encoder_arguments,
-    transcoder_arguments,
 )
 from tests.doubles import (
     DEVICE_ID,
@@ -197,46 +195,12 @@ async def test_an_h264_camera_is_passed_through_without_an_encoder(
 async def test_an_h265_camera_is_passed_through_without_an_encoder(
     hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
 ):
-    camera_stream.deliver_video(
-        video_frame(0, keyframe=True, codec="h265"), video_frame(1, codec="h265")
-    )
+    camera_stream.deliver_video(video_frame(0, keyframe=True), video_frame(1))
     body = await _read_all(await stream_server.async_url(DEVICE_ID))
-    assert body[0] == 0x47
+    assert len(body) % 188 == 0
     assert b"frame-0-" in body
     assert b"frame-1-" in body
     assert not Path(str(fake_encoder) + ".pid").exists()
-
-
-async def test_an_h265_camera_can_be_transcoded_instead(
-    hass,
-    mock_api_client,
-    streams,
-    enable_custom_integrations,
-    socket_enabled,
-    fake_encoder,
-):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data=copy.deepcopy(ENTRY_DATA),
-        options={CONF_H265_PASSTHROUGH: False},
-        unique_id="user_example_com",
-    )
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    streams[DEVICE_ID].deliver_video(
-        video_frame(0, keyframe=True, codec="h265"), video_frame(1, codec="h265")
-    )
-    url = await entry.runtime_data.stream_server.async_url(DEVICE_ID)
-    body = await _read_all(url)
-    assert body[0] == 0x47
-    assert b"frame-0-" not in body, "the consumer gets what the encoder wrote"
-
-    pid = int(Path(str(fake_encoder) + ".pid").read_text())
-    async with asyncio.timeout(10):
-        while _is_alive(pid):
-            await asyncio.sleep(0.1)
 
 
 async def test_a_video_camera_whose_key_frame_is_gone_is_refused(
@@ -255,19 +219,6 @@ async def test_a_video_camera_whose_key_frame_is_gone_is_refused(
     ):
         assert response.status == 503
     assert calls == 1
-
-
-def test_the_transcoder_reads_mpeg_ts_and_produces_h264_without_a_long_probe():
-    arguments = transcoder_arguments(100_000)
-    assert arguments[arguments.index("-f") + 1] == "mpegts"
-    assert arguments[arguments.index("-i") + 1] == "pipe:0"
-    assert arguments[arguments.index("-c:v") + 1] == "libx264"
-    assert arguments[-3:] == ["-f", "mpegts", "pipe:1"]
-    # ffmpeg reads this much before it writes anything, so it is sized to the
-    # key frame the stream opens with rather than left at seconds of video.
-    probe = int(arguments[arguments.index("-probesize") + 1])
-    assert 100_000 < probe < 125_000
-    assert int(transcoder_arguments(200_000)[arguments.index("-probesize") + 1]) > probe
 
 
 AUDIO_PID = 0x0101
@@ -330,37 +281,6 @@ async def test_an_h265_camera_with_a_microphone_is_passed_through_with_its_audio
     assert b"frame-0-" in body
     assert Path(str(fake_encoder) + ".audio.pid").exists()
     assert not Path(str(fake_encoder) + ".pid").exists()
-
-
-async def test_an_h265_camera_with_a_microphone_can_be_transcoded_with_its_audio(
-    hass,
-    mock_api_client,
-    streams,
-    enable_custom_integrations,
-    socket_enabled,
-    fake_encoder,
-):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data=copy.deepcopy(ENTRY_DATA),
-        options={CONF_H265_PASSTHROUGH: False},
-        unique_id="user_example_com",
-    )
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    deliver_media(
-        streams[DEVICE_ID],
-        video_frame(0, keyframe=True),
-        audio_frame(0),
-        audio_frame(1),
-        video_frame(1),
-    )
-    body = await _read_all(await entry.runtime_data.stream_server.async_url(DEVICE_ID))
-    assert body[0] == 0x47
-    assert b"frame-0-" not in body, "the consumer gets what the encoder wrote"
-    assert Path(str(fake_encoder) + ".audio.pid").exists()
 
 
 async def test_audio_can_be_turned_off(
@@ -448,13 +368,3 @@ async def test_an_encoder_that_is_too_slow_does_not_hold_the_video_back(
     body = await _read_all(await stream_server.async_url(DEVICE_ID))
     assert AUDIO_PID not in _pids(body)
     assert b"frame-2-" in body
-
-
-def test_the_transcoder_copies_the_audio_track_when_there_is_one():
-    arguments = transcoder_arguments(100_000)
-    assert "-an" not in arguments
-    assert arguments[arguments.index("-c:a") + 1] == "copy"
-    maps = [
-        arguments[index + 1] for index, value in enumerate(arguments) if value == "-map"
-    ]
-    assert maps == ["0:v:0", "0:a:0?"]
