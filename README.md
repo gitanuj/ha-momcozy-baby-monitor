@@ -109,24 +109,21 @@ are redacted automatically.
 Momcozy authentication returns delegated Tuya credentials. The companion
 [`tuya-ipc-p2p-sdk`](https://github.com/roquerodrigo/tuya-ipc-p2p-sdk)
 handles Tuya gateway login, MQTT signalling, and encrypted relay transport,
-then gives the camera's frames to this integration.
+then gives JPEG frames to this integration. Home Assistant previews use those
+frames directly; consumers that require H.264 receive a loopback MPEG-TS
+stream encoded by Home Assistant's ffmpeg installation.
 
-What happens next depends on what the camera sends:
-
-- **JPEG cameras** (640x480): Home Assistant previews use the frames directly;
-  consumers that require H.264 receive a loopback MPEG-TS stream encoded by
-  Home Assistant's ffmpeg installation.
-- **H.264 cameras**: the camera's own stream is wrapped in MPEG-TS and passed
-  through untouched.
-- **H.265 cameras** (for example a BM04 at 1920x1080): the camera's own stream
-  is wrapped in MPEG-TS and passed through untouched as well, at no CPU cost.
-  Safari, the Home Assistant mobile apps, go2rtc, Frigate and recorders take
-  it, and so do Chrome, Edge and Firefox where the device has a hardware H.265
-  decoder (Edge and Firefox on Windows also need Microsoft's HEVC Video
-  Extensions). If a browser you use shows no picture, turn **Pass H.265
-  through** off in the options: the stream is then transcoded to H.264 while
-  somebody is watching, at roughly a third of one CPU core per viewer on a
-  small x86 machine.
+A camera that sends H.264 or H.265 instead (for example a BM04 at 1920x1080,
+which sends H.265) has its own stream wrapped in MPEG-TS and passed through
+untouched, at no CPU cost. Nothing is converted, so an H.265 picture shows only
+where the viewer can decode H.265. Safari, the Home Assistant apps for iPhone,
+iPad and Android, and Chrome or Edge on a Mac play it. Chrome, Edge and Firefox
+on Windows, Linux and ChromeOS play it only where the device has a hardware
+H.265 decoder (Edge and Firefox on Windows also need Microsoft's HEVC Video
+Extensions), and show no picture without one. Firefox and Edge take no H.265
+over WebRTC. For these cameras, snapshots are decoded from the most recent key
+frame, the MJPEG preview advances once per key frame, and the motion sensor is
+not available.
 
 H.264 and H.265 cameras also send what their microphone hears, as G.711. It is
 encoded as AAC while somebody is watching and carried as a second track of the
@@ -136,10 +133,6 @@ camera's stream with audio. Turn **Include audio** off in the options for a
 video-only stream — with it on, anyone who can open the camera in Home
 Assistant can also listen to the room. Audio is one-way: talking back through
 the camera's speaker is not supported.
-
-For H.264 and H.265 cameras, snapshots are decoded from the most recent key
-frame, the MJPEG preview advances once per key frame, and the motion sensor is
-not available.
 
 Video is therefore **cloud coordinated and not fully local**. Home Assistant
 stores the Momcozy password in config-entry storage so it can reconnect after

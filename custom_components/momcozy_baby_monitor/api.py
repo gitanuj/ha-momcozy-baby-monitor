@@ -27,25 +27,6 @@ if TYPE_CHECKING:
     from .data import MomcozyBabyMonitorCameraConfig, MomcozyBabyMonitorCameraState
 
 
-def _camera_state(device: TuyaDevice) -> MomcozyBabyMonitorCameraState:
-    """
-    Reduce one device of the account to what the entities need.
-
-    The device list carries the camera's data points and firmware version
-    along with its name, so reading them costs no further request. An SDK
-    from before it exposed them reports neither.
-    """
-    data_points = getattr(device, "data_points", None) or {}
-    return {
-        "name": device.name,
-        "online": device.online,
-        "local_key": device.local_key,
-        "firmware_version": getattr(device, "firmware_version", None),
-        "data_points": state_data_points(data_points),
-        "last_event": last_event(data_points.get(DP_LAST_EVENT)),
-    }
-
-
 class MomcozyBabyMonitorApiClient:
     """
     Talks to the selected account service on behalf of one account.
@@ -109,7 +90,18 @@ class MomcozyBabyMonitorApiClient:
             self._client.async_list_devices(),
         )
         return {
-            device.device_id: _camera_state(device)
+            device.device_id: {
+                "name": device.name,
+                "online": device.online,
+                "local_key": device.local_key,
+                "firmware_version": getattr(device, "firmware_version", None),
+                "data_points": state_data_points(
+                    getattr(device, "data_points", None) or {}
+                ),
+                "last_event": last_event(
+                    (getattr(device, "data_points", None) or {}).get(DP_LAST_EVENT)
+                ),
+            }
             for device in devices
             if device.device_id in device_ids
         }

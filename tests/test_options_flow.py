@@ -4,12 +4,10 @@ from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.momcozy_baby_monitor.const import (
-    CONF_H265_PASSTHROUGH,
     CONF_INCLUDE_AUDIO,
     CONF_KEEP_CONNECTED,
     CONF_MOTION_SENSITIVITY,
     CONF_WAKE_ON_SNAPSHOT,
-    DEFAULT_H265_PASSTHROUGH,
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DEFAULT_WAKE_ON_SNAPSHOT,
@@ -33,7 +31,6 @@ async def test_the_form_offers_every_option_with_its_default(hass, setup_integra
     assert _default_of(result, CONF_KEEP_CONNECTED) == DEFAULT_KEEP_CONNECTED
     assert _default_of(result, CONF_MOTION_SENSITIVITY) == DEFAULT_MOTION_SENSITIVITY
     assert _default_of(result, CONF_WAKE_ON_SNAPSHOT) == DEFAULT_WAKE_ON_SNAPSHOT
-    assert _default_of(result, CONF_H265_PASSTHROUGH) == DEFAULT_H265_PASSTHROUGH
 
 
 async def test_the_options_are_persisted(hass, setup_integration):
@@ -45,13 +42,11 @@ async def test_the_options_are_persisted(hass, setup_integration):
             CONF_KEEP_CONNECTED: False,
             CONF_MOTION_SENSITIVITY: 3,
             CONF_WAKE_ON_SNAPSHOT: True,
-            CONF_H265_PASSTHROUGH: True,
             CONF_INCLUDE_AUDIO: False,
         },
     )
     await hass.async_block_till_done()
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert setup_integration.options[CONF_H265_PASSTHROUGH] is True
     assert setup_integration.options[CONF_INCLUDE_AUDIO] is False
     assert setup_integration.options[CONF_SCAN_INTERVAL] == 120
     assert setup_integration.options[CONF_KEEP_CONNECTED] is False
