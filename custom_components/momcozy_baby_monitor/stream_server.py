@@ -13,7 +13,7 @@ from .const import LOGGER
 from .mpegts_muxer import MomcozyBabyMonitorMpegTsMuxer
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
     from homeassistant.core import HomeAssistant
     from tuya_ipc_p2p_sdk import CameraStream
@@ -191,9 +191,33 @@ class MomcozyBabyMonitorStreamServer:
         self._ffmpeg_binary = ffmpeg_binary
         self._transcode_h265 = transcode_h265
         self._token = secrets.token_urlsafe(16)
+        self._consumer_listeners: dict[str, Callable[[], None]] = {}
         self._runner: web.AppRunner | None = None
         self._port: int | None = None
         self._lock = asyncio.Lock()
+
+    def add_consumer_listener(
+        self, device_id: str, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """
+        Call ``listener`` whenever a consumer of one camera connects or leaves.
+
+        A consumer brings a stopped session up, and whoever releases idle
+        sessions has to hear about it. Returns what removes the listener.
+        """
+        self._consumer_listeners[device_id] = listener
+
+        def remove() -> None:
+            if self._consumer_listeners.get(device_id) is listener:
+                del self._consumer_listeners[device_id]
+
+        return remove
+
+    def _notify_consumer(self, device_id: str) -> None:
+        """Tell the camera's listener that a consumer came or went."""
+        listener = self._consumer_listeners.get(device_id)
+        if listener is not None:
+            listener()
 
     async def async_url(self, device_id: str) -> str | None:
         """
@@ -237,10 +261,21 @@ class MomcozyBabyMonitorStreamServer:
         """Encode one camera for as long as the consumer keeps reading."""
         if request.match_info["token"] != self._token:
             raise web.HTTPNotFound
-        stream = self._streams.get(request.match_info["device_id"])
+        device_id = request.match_info["device_id"]
+        stream = self._streams.get(device_id)
         if stream is None:
             raise web.HTTPNotFound
 
+        self._notify_consumer(device_id)
+        try:
+            return await self._async_serve_stream(request, stream)
+        finally:
+            self._notify_consumer(device_id)
+
+    async def _async_serve_stream(
+        self, request: web.Request, stream: CameraStream
+    ) -> web.StreamResponse:
+        """Bring the session up if need be and serve what the camera sends."""
         if not stream.running:
             await stream.async_start()
         if await stream.async_wait_for_frame(_WARMUP_SECONDS) is None:

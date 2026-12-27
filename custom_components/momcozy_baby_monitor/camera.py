@@ -124,12 +124,12 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         """
         Return the loopback URL an ffmpeg consumer can open.
 
-        The session is brought up here rather than when the consumer connects,
-        so a cold start overlaps with whatever the caller does next instead of
-        stalling its first read.
+        Asking for the URL does not bring the session up. Home Assistant asks
+        for it without anybody watching, when it starts and whenever it works
+        out how a camera can be shown, and a session brought up for that takes
+        the camera away from the vendor app for nothing. The session comes up
+        when a consumer opens the URL.
         """
-        await self._async_ensure_streaming()
-        self._schedule_idle_shutdown()
         return await self.coordinator.config_entry.runtime_data.stream_server.async_url(
             self._device_id
         )
@@ -226,6 +226,11 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         self.async_on_remove(
             self.camera_stream.add_state_listener(self._on_stream_state)
         )
+        self.async_on_remove(
+            self.coordinator.config_entry.runtime_data.stream_server.add_consumer_listener(
+                self._device_id, self._on_stream_consumer
+            )
+        )
         if self.keep_connected:
             await self.camera_stream.async_start()
 
@@ -233,6 +238,15 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         """Drop any pending idle shutdown; the entry teardown stops the stream."""
         self._cancel_pending_idle_shutdown()
         await super().async_will_remove_from_hass()
+
+    def _on_stream_consumer(self) -> None:
+        """
+        Start the idle countdown over when a stream consumer comes or goes.
+
+        A consumer that opens the stream URL brings the session up by itself,
+        so this is what makes sure that session is released again.
+        """
+        self._schedule_idle_shutdown()
 
     def _on_stream_state(self) -> None:
         """Write the new state whenever the stream reports a change."""
